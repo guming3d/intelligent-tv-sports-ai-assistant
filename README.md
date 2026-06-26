@@ -32,6 +32,104 @@ Two hosted-agent variants expose the same seven tools:
 Both run **live** (real Foundry project + model + Foundry IQ + Web IQ) or fully
 **offline** with deterministic local stubs — no Azure setup required.
 
+## Architecture
+
+A single AI key on the TV remote sends a natural-language query to a **Foundry hosted
+agent** (the `responses` protocol). The agent runs a tool-calling loop over seven tools;
+each tool talks to a real Azure / Foundry service in **live** mode, or to a deterministic
+local stub in **offline** mode. Optimization and observability wrap the whole agent.
+
+```mermaid
+flowchart TB
+    Remote["📺 Intelligent TV remote AI key<br/>natural-language query"]
+
+    subgraph Foundry["Microsoft Foundry — hosted agent · responses protocol"]
+        direction TB
+        Agent["Agent runtime<br/>LangGraph (src/) or<br/>Agent Framework + Harness (src-maf/)"]
+        Model["Chat model<br/>gpt-4.1-mini (live) / deterministic router (offline)"]
+        subgraph Tools["Tool-calling loop — 7 tools"]
+            direction LR
+            T1["foundry_iq_search"]
+            T2["webiq_search"]
+            T3["query_schedule"]
+            T4["get_live_scores"]
+            T5["tune_to_channel"]
+            T6["remember_viewer_preference"]
+            T7["recall_viewer_preferences"]
+        end
+        Agent <--> Model
+        Agent --> Tools
+    end
+
+    subgraph Services["Azure / Foundry services — live mode"]
+        IQ["Foundry IQ<br/>Azure AI Search knowledge base<br/>EPG / titles library"]
+        Web["Web IQ<br/>api.microsoft.ai<br/>web · news · images"]
+        Mem["Foundry Memory store<br/>beta.memory_stores"]
+        Dev["Device / EPG / live-scores<br/>back ends"]
+    end
+
+    subgraph Offline["Offline fallback — no Azure"]
+        KBd["data/kb/ docs"]
+        WebStub["labelled web stub"]
+        MemJson["data/memory/*.json"]
+    end
+
+    Opt["Agent Optimizer<br/>.agent_configs/ + eval.yaml"]
+    Obs["Evaluation &amp; Monitoring<br/>OpenTelemetry → App Insights"]
+
+    Remote -->|responses API| Agent
+    Agent -->|answer + trace ID| Remote
+
+    T1 --> IQ
+    T2 --> Web
+    T3 --> Dev
+    T4 --> Dev
+    T5 --> Dev
+    T6 --> Mem
+    T7 --> Mem
+
+    T1 -. offline .-> KBd
+    T2 -. offline .-> WebStub
+    T6 -. offline .-> MemJson
+    T7 -. offline .-> MemJson
+
+    Opt -. tunes instruction/model .-> Agent
+    Foundry --> Obs
+```
+
+### Example interaction
+
+A viewer asks (in Chinese) what's on tonight, plus a recommendation and the latest news —
+the model chains several tools in one turn, then answers in concise, TV-friendly language:
+
+```mermaid
+sequenceDiagram
+    actor V as Viewer
+    participant A as Hosted agent
+    participant M as Chat model
+    participant IQ as Foundry IQ
+    participant W as Web IQ
+    participant Mem as Memory store
+    participant O as App Insights
+
+    V->>A: "今晚 DR1 有什么? 推荐 + 最新新闻"
+    A->>M: prompt + tool schemas
+    M-->>A: call query_schedule
+    A->>A: read EPG schedule
+    M-->>A: call foundry_iq_search
+    A->>IQ: retrieve grounded titles
+    IQ-->>A: matching programs
+    M-->>A: call webiq_search
+    A->>W: latest news + images
+    W-->>A: headlines + image URLs
+    M-->>A: call recall_viewer_preferences
+    A->>Mem: recall (viewer scope)
+    Mem-->>A: stored preferences
+    M-->>A: final TV-friendly answer (zh)
+    A-->>V: answer + trace ID
+    A->>O: OpenTelemetry spans
+```
+
 ## Quickstart (offline)
 
 ```powershell
