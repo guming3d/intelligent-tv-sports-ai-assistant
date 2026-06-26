@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environments / secrets
+.env
+.env.*
+!.env.example
+.azure/
+
+# azd / Foundry local state
+.foundry/runs/
+
+# Runtime offline memory store (per-viewer JSON written at run time)
+poc/data/memory/*.json
+!poc/data/memory/.gitignore
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
